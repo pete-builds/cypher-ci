@@ -37,19 +37,38 @@ called() { grep -qF -- "$1" "$FAKE/calls"; }
   ! grep -qF SECRET-TOKEN "$FAKE/curl-args" || false
 }
 
-@test "a token file that others can read is refused" {
-  chmod 640 "$CYPHER_CI_CONFIG/token"
+refuses_token() {
   run "$ROOT/run-job.sh" demo 101 1
   [ "$status" -ne 0 ]
   [ ! -e "$FAKE/curl-stdin" ]
   ! called 'tart clone' || false
 }
 
+@test "a token file that others can read is refused" {
+  chmod 640 "$CYPHER_CI_CONFIG/token"
+  refuses_token
+}
+
+@test "a token file with an ACL is refused" {
+  chmod +a "everyone allow read" "$CYPHER_CI_CONFIG/token"
+  refuses_token
+}
+
+@test "a link to a token file is refused" {
+  mv "$CYPHER_CI_CONFIG/token" "$CYPHER_CI_CONFIG/real"
+  ln -s real "$CYPHER_CI_CONFIG/token"
+  chmod -h 600 "$CYPHER_CI_CONFIG/token"
+  refuses_token
+}
+
+@test "a token file its owner cannot read is refused" {
+  chmod 200 "$CYPHER_CI_CONFIG/token"
+  refuses_token
+}
+
 @test "a missing token file stops the job" {
   rm "$CYPHER_CI_CONFIG/token"
-  run "$ROOT/run-job.sh" demo 101 1
-  [ "$status" -ne 0 ]
-  ! called 'tart clone' || false
+  refuses_token
 }
 
 @test "a public repo is refused before any VM starts" {

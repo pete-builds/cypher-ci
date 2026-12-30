@@ -40,16 +40,19 @@ alert() {
 
 require_owner() { [ -n "$OWNER" ] || die "set OWNER in $CONFIG_DIR/config.sh"; }
 
-# Only this user may read the token, so looser permissions are an error.
+# Only this user may read the token: a real file, mode 600, no ACL. ls -e prints each
+# ACL entry on its own line, so a clean file gives exactly one line.
 token_ready() {
+  local listing
   [ -s "$TOKEN_FILE" ] || return 1
-  case "$(stat -f %Lp "$TOKEN_FILE")" in ?00) ;; *) return 1 ;; esac
+  listing=$(ls -led "$TOKEN_FILE") || return 1
+  case "$listing" in *$'\n'*) return 1 ;; -rw-------*) ;; *) return 1 ;; esac
 }
 
 # api METHOD PATH [JSON]. The token reaches curl on stdin, so it never shows in ps.
 api() {
   local token
-  token_ready || { log "$TOKEN_FILE is missing, empty or not mode 600"; return 1; }
+  token_ready || { log "$TOKEN_FILE must be a non-empty file, mode 600, not a link, with no ACL"; return 1; }
   token=$(cat "$TOKEN_FILE") || return 1
   printf 'header = "Authorization: Bearer %s"\n' "$token" |
     curl -fsS --max-time 30 -K - -X "$1" \
