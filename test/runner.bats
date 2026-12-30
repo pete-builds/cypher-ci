@@ -9,12 +9,13 @@ setup() {
   echo demo >"$CYPHER_CI_CONFIG/repos"
   cat >"$CYPHER_CI_CONFIG/config.sh" <<CFG
 OWNER=someone
+BLOCKED_TARGETS="\${TEST_TARGETS-192.0.2.1 22}"
 JOB_POLL_SECONDS=0.2
 IDLE_TIMEOUT=\${TEST_IDLE:-60}
 JOB_TIMEOUT=\${TEST_TIMEOUT:-60}
 ALERT_CMD="$BATS_TEST_DIRNAME/stubs/alert"
 CFG
-  job 101 queued '"self-hosted","cypher"'
+  job 101 queued '"cypher"'
 }
 
 job() { echo "{\"jobs\":[{\"id\":$1,\"status\":\"$2\",\"labels\":[$3]}]}" >"$FAKE/jobs.json"; }
@@ -91,7 +92,7 @@ called() { grep -qF -- "$1" "$FAKE/calls"; }
 
 @test "a VM that cannot be deleted raises an alert" {
   DELETE_FAILS=1 run "$ROOT/run-job.sh" demo 101 1 3>&-
-  grep -qF 'could not delete VM' "$FAKE/alerts"
+  grep -qF 'could not confirm that VM' "$FAKE/alerts"
   rm -f "$FAKE"/vms/*
 }
 
@@ -104,7 +105,7 @@ called() { grep -qF -- "$1" "$FAKE/calls"; }
 }
 
 @test "the supervisor ignores jobs meant for other runners" {
-  for labels in '"ubuntu-latest"' '"self-hosted"' '"self-hosted","cypher","x64"'; do
+  for labels in '"ubuntu-latest"' '"self-hosted"' '"self-hosted","cypher"' '"cypher","x64"'; do
     job 101 queued "$labels"
     SUPERVISOR_ONCE=1 run "$ROOT/supervisor.sh"
     [ "$status" -eq 0 ]
@@ -113,7 +114,7 @@ called() { grep -qF -- "$1" "$FAKE/calls"; }
 }
 
 @test "the supervisor removes only its own leftover VMs" {
-  job 101 completed '"self-hosted","cypher"'
+  job 101 completed '"cypher"'
   touch "$FAKE/vms/ci-job-1-9" "$FAKE/vms/ci-golden"
   SUPERVISOR_ONCE=1 run "$ROOT/supervisor.sh"
   [ "$(ls "$FAKE/vms")" = ci-golden ]
@@ -126,10 +127,66 @@ called() { grep -qF -- "$1" "$FAKE/calls"; }
 }
 
 @test "a second supervisor refuses to start" {
+  exec 8>"$CYPHER_CI_STATE/supervisor.lock"
+  lockf -s -t 0 8
+  SUPERVISOR_ONCE=1 run "$ROOT/supervisor.sh" 8>&-
+  [ "$status" -ne 0 ]
+  ! called 'tart' || false
+}
+
+@test "a pid file left by a crash does not block a restart" {
   echo $$ >"$CYPHER_CI_STATE/supervisor.pid"
   SUPERVISOR_ONCE=1 run "$ROOT/supervisor.sh"
+  [ "$status" -eq 0 ]
+}
+
+@test "a queued job on the second page is found" {
+  jq -nc '{jobs: [range(100) | {id: ., status: "completed", labels: ["cypher"]}]}' >"$FAKE/jobs2.json"
+  mv "$FAKE/jobs.json" "$FAKE/keep"; mv "$FAKE/jobs2.json" "$FAKE/jobs.json"; mv "$FAKE/keep" "$FAKE/jobs2.json"
+  SUPERVISOR_ONCE=1 run "$ROOT/supervisor.sh"
+  called 'tart clone ci-golden ci-job-1-101'
+}
+
+@test "no private targets means no job" {
+  TEST_TARGETS=' ' run "$ROOT/run-job.sh" demo 101 1
   [ "$status" -ne 0 ]
-  [ "$(cat "$CYPHER_CI_STATE/supervisor.pid")" = $$ ]
+  ! called generate-jitconfig || false
+}
+
+@test "an unreadable VM list raises an alert" {
+  LIST_FAILS=1 run "$ROOT/run-job.sh" demo 101 1
+  grep -qF 'could not confirm that VM' "$FAKE/alerts"
+}
+
+@test "one unreadable repo alerts even while another works" {
+  printf 'demo\nlost\n' >"$CYPHER_CI_CONFIG/repos"
+  job 101 completed '"cypher"'
+  mkdir -p "$CYPHER_CI_STATE/failures"
+  echo 9 >"$CYPHER_CI_STATE/failures/lost"
+  BROKEN_REPO=lost SUPERVISOR_ONCE=1 run "$ROOT/supervisor.sh"
+  grep -qF 'cannot read lost' "$FAKE/alerts"
+}
+
+@test "an image build replaces the old image" {
+  echo old >"$FAKE/vms/ci-golden"
+  run "$ROOT/build-image.sh"
+  [ "$status" -eq 0 ]
+  [ "$(ls "$FAKE/vms")" = ci-golden ]
+  [ ! -s "$FAKE/vms/ci-golden" ]
+}
+
+@test "a failed swap puts the old image back" {
+  echo old >"$FAKE/vms/ci-golden"
+  RENAME_FAILS_TO=ci-golden run "$ROOT/build-image.sh"
+  [ "$status" -ne 0 ]
+  [ "$(cat "$FAKE/vms/ci-golden")" = old ]
+}
+
+@test "enroll refuses a repo with its own self-hosted jobs" {
+  echo $$ >"$CYPHER_CI_STATE/supervisor.pid"
+  WORKFLOW='CI_RUNS_ON self-hosted' run "$ROOT/enroll.sh" other
+  [ "$status" -ne 0 ]
+  ! called 'gh variable set' || false
 }
 
 @test "enroll refuses a public repo" {

@@ -10,7 +10,6 @@ trap 'vm_down "$vm" || true' EXIT
 trap 'exit 143' TERM INT
 pass() { echo "PASS $*"; }
 
-[ -n "$BLOCKED_TARGETS" ] || die "BLOCKED_TARGETS is empty, so there is nothing to prove"
 # Control: a target that is down looks the same as a blocked one.
 while read -r host port; do
   [ -n "$host" ] || continue

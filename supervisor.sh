@@ -6,13 +6,14 @@ ROOT=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=lib.sh
 . "$ROOT/lib.sh"
 require_owner
-mkdir -p "$STATE_DIR/cooldown"
-LOCK="$STATE_DIR/supervisor.pid"
+mkdir -p "$STATE_DIR/cooldown" "$STATE_DIR/failures"
+PIDFILE="$STATE_DIR/supervisor.pid"
 
-if [ -f "$LOCK" ] && kill -0 "$(cat "$LOCK")" 2>/dev/null; then
-  die "already running as pid $(cat "$LOCK")"
-fi
-echo $$ >"$LOCK"
+# The kernel drops this lock when the process ends, so it cannot go stale. Workers
+# close fd 9, or one that outlives a crash would keep the lock.
+exec 9>"$STATE_DIR/supervisor.lock"
+lockf -s -t 0 9 || die "another supervisor is running"
+echo $$ >"$PIDFILE"
 
 shutdown() {
   local slot
@@ -22,7 +23,7 @@ shutdown() {
     [ -z "${pids[$slot]:-}" ] || kill "${pids[$slot]}" 2>/dev/null || true
   done
   wait || true
-  rm -f "$LOCK" "$STATE_DIR"/slot-*
+  rm -f "$PIDFILE" "$STATE_DIR"/slot-*
 }
 pids=()
 trap shutdown EXIT
@@ -67,22 +68,22 @@ free_slot() {
   return 1
 }
 
-api_failures=0
 scan() {
-  local repo jobs job slot
+  local repo jobs job slot failures
   for repo in $(enrolled_repos); do
     ! cooling "$repo" || continue
     if ! jobs=$(queued_jobs "$repo"); then
-      api_failures=$((api_failures + 1))
-      [ "$api_failures" -ne 10 ] || alert "10 GitHub reads in a row failed, jobs are not starting"
+      failures=$(($(cat "$STATE_DIR/failures/$repo" 2>/dev/null || echo 0) + 1))
+      echo "$failures" >"$STATE_DIR/failures/$repo"
+      [ "$failures" -ne 10 ] || alert "cannot read $repo from GitHub, 10 tries in a row. Its jobs are not starting"
       continue
     fi
-    api_failures=0
+    rm -f "$STATE_DIR/failures/$repo"
     for job in $jobs; do
       ! claimed "$repo" "$job" || continue
       slot=$(free_slot) || return 0
       echo "$repo $job" >"$STATE_DIR/slot-$slot"
-      "$ROOT/run-job.sh" "$repo" "$job" "$slot" </dev/null &
+      "$ROOT/run-job.sh" "$repo" "$job" "$slot" </dev/null 9>&- &
       pids[slot]=$!
     done
   done

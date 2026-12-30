@@ -7,9 +7,11 @@ path="${arg#https://api.github.com}"
 echo "$method $path" >>"$FAKE/calls"
 echo "$*" >>"$FAKE/curl-args"
 [ -z "${API_FAILS:-}" ] || exit 22
+case "$path" in "/repos/someone/${BROKEN_REPO:-none}/"*) exit 22 ;; esac
 case "$method $path" in
   *"runs?status=queued"*) echo '{"workflow_runs":[{"id":7}]}' ;;
   *"runs?status="*) echo '{"workflow_runs":[]}' ;;
+  *"/runs/7/jobs"*"&page=2") cat "$FAKE/jobs2.json" ;;
   *"/runs/7/jobs"*) cat "$FAKE/jobs.json" ;;
   *generate-jitconfig) echo '{"runner":{"id":55},"encoded_jit_config":"JITBLOB"}' ;;
   "GET "*/runners/55) echo "{\"busy\":${BUSY:-true}}" ;;

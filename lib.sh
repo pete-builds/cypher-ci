@@ -12,6 +12,7 @@ REPOS_FILE="$CONFIG_DIR/repos"
 
 OWNER=""
 GOLDEN="ci-golden"
+LABEL="cypher"        # the only label, so a job for another self-hosted runner never matches
 KEYCHAIN_ITEM="cypher-ci-pat"
 SLOTS=2
 VM_CPU=4
@@ -61,21 +62,37 @@ is_private() {
 
 enrolled_repos() { [ ! -f "$REPOS_FILE" ] || grep -E '^[A-Za-z0-9._-]+$' "$REPOS_FILE" || true; }
 
-# IDs of queued jobs in repo $1 that only this runner's labels can satisfy.
+# api_list PATH KEY: every item of a paged list, one JSON object per line.
+api_list() {
+  local page=1 body
+  while :; do
+    body=$(api GET "$1&per_page=100&page=$page") || return 1
+    jq -c --arg key "$2" '.[$key][]' <<<"$body" || return 1
+    [ "$(jq --arg key "$2" '.[$key] | length' <<<"$body")" -eq 100 ] || return 0
+    page=$((page + 1))
+  done
+}
+
+# IDs of queued jobs in repo $1 that ask for this runner's label and nothing else.
 queued_jobs() {
   local status runs run jobs
   for status in queued in_progress; do
-    runs=$(api GET "/repos/$OWNER/$1/actions/runs?status=$status&per_page=50") || return 1
-    for run in $(jq -r '.workflow_runs[].id' <<<"$runs"); do
-      jobs=$(api GET "/repos/$OWNER/$1/actions/runs/$run/jobs?per_page=100") || return 1
-      jq -r '.jobs[] | select(.status == "queued") | (.labels | map(ascii_downcase)) as $l
-        | select(($l | index("cypher")) != null and ($l | index("self-hosted")) != null)
-        | select(($l - ["self-hosted", "cypher", "linux", "arm64"]) == []) | .id' <<<"$jobs"
+    runs=$(api_list "/repos/$OWNER/$1/actions/runs?status=$status" workflow_runs) || return 1
+    for run in $(jq -r .id <<<"$runs"); do
+      jobs=$(api_list "/repos/$OWNER/$1/actions/runs/$run/jobs?filter=latest" jobs) || return 1
+      jq -r --arg label "$LABEL" 'select(.status == "queued" and .labels == [$label]) | .id' <<<"$jobs"
     done
   done
 }
 
 local_vms() { tart list --source local --quiet; }
+
+# vm_exists NAME: 0 yes, 1 no, 2 cannot tell.
+vm_exists() {
+  local vms
+  vms=$(local_vms) || return 2
+  awk -v vm="$1" '$0 == vm { found = 1 } END { exit !found }' <<<"$vms"
+}
 
 # vm_up NAME: clone, boot on the isolated network, wait for the guest agent.
 # Plain softnet leaves this Mac reachable through the gateway, so @host is blocked
@@ -100,20 +117,21 @@ vm_up() {
 vm_down() {
   tart stop --timeout 5 "$1" >/dev/null 2>&1 || true
   tart delete "$1" >/dev/null 2>&1 || true
-  if local_vms | awk -v vm="$1" '$0 == vm { found = 1 } END { exit !found }'; then
-    alert "could not delete VM $1"
-    return 1
-  fi
+  local left=0
+  vm_exists "$1" || left=$?
+  [ "$left" -eq 1 ] || { alert "could not confirm that VM $1 is deleted"; return 1; }
 }
 
 # vm_isolated NAME: true only if the guest reaches GitHub and nothing private.
 vm_isolated() {
-  local host port
-  set -- "$1" GATEWAY 22 blocked GATEWAY 5900 blocked github.com 443 open
+  local vm="$1" host port targets=0
+  set -- GATEWAY 22 blocked GATEWAY 5900 blocked github.com 443 open
   while read -r host port; do
-    [ -z "$host" ] || set -- "$@" "$host" "$port" blocked
+    [ -n "$host" ] || continue
+    [ -n "$port" ] || { log "bad line in BLOCKED_TARGETS: $host"; return 1; }
+    set -- "$@" "$host" "$port" blocked
+    targets=$((targets + 1))
   done <<<"$BLOCKED_TARGETS"
-  local vm="$1"
-  shift
+  [ "$targets" -gt 0 ] || { log "BLOCKED_TARGETS is empty, so isolation is not proven"; return 1; }
   tart exec -i "$vm" bash -s -- "$@" <"$ROOT/guest/net-probe.sh"
 }

@@ -9,9 +9,16 @@ ROOT=$(cd "$(dirname "$0")" && pwd)
 BASE="ghcr.io/cirruslabs/ubuntu@sha256:9e9d40768b0ebc54a2f63077bfd248c69c9f9bf0246539aa3d8668f5d0b35723"
 target="$GOLDEN"
 build="ci-build"
-trap 'vm_down "$build" || true' EXIT
+old="$GOLDEN-old"
+
+# Puts the previous image back if a swap was cut short, in this run or an earlier one.
+restore() {
+  if ! vm_exists "$target" && vm_exists "$old"; then tart rename "$old" "$target"; fi
+}
+trap 'restore; vm_down "$build" || true' EXIT
 trap 'exit 143' TERM INT
 
+restore
 vm_down "$build"
 GOLDEN="$BASE"
 vm_up "$build" || die "base image did not boot"
@@ -28,10 +35,10 @@ tart exec "$build" sudo sh -c \
   'rm -f /tmp/provision.sh /etc/ssh/ssh_host_*; cloud-init clean --logs; truncate -s 0 /etc/machine-id; sync' </dev/null
 tart stop --timeout 60 "$build"
 
-if local_vms | awk -v vm="$target" '$0 == vm { found = 1 } END { exit !found }'; then
-  tart delete "$target"
-fi
+vm_down "$old"
+if vm_exists "$target"; then tart rename "$target" "$old"; fi
 tart rename "$build" "$target"
+vm_down "$old"
 mkdir -p "$STATE_DIR"
 date '+%Y-%m-%d' >"$STATE_DIR/image-built"
 log "$target built"

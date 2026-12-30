@@ -29,8 +29,8 @@ free_gb=$(df -g "$HOME" | awk 'NR == 2 { print $4 }')
 vm_up "$vm" || die "VM did not start"
 vm_isolated "$vm" >&2 || die "network isolation check failed, no job was started"
 
-request=$(jq -nc --arg name "cypher-$slot-$job" \
-  '{name: $name, runner_group_id: 1, labels: ["self-hosted", "cypher", "linux", "arm64"]}')
+request=$(jq -nc --arg name "cypher-$slot-$job" --arg label "$LABEL" \
+  '{name: $name, runner_group_id: 1, labels: [$label]}')
 response=$(api POST "$runners/generate-jitconfig" "$request") || die "GitHub refused a runner for $repo"
 runner_id=$(jq -er '.runner.id' <<<"$response") || die "no runner id in GitHub's answer"
 jit=$(jq -er '.encoded_jit_config' <<<"$response") || die "no runner config in GitHub's answer"

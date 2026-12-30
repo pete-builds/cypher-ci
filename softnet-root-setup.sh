@@ -19,5 +19,5 @@ chmod 4755 "$new"
 mv -f "$new" /usr/local/bin/softnet
 
 defaults write /Library/Preferences/SystemConfiguration/com.apple.InternetSharing.default.plist \
-  bootpd -dict DHCPLeaseTimeSecs -int 600
+  bootpd -dict-add DHCPLeaseTimeSecs -int 600
 ls -l /usr/local/bin/softnet

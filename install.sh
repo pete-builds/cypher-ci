@@ -12,15 +12,14 @@ need() { # need LABEL COMMAND...
   shift
   if "$@" >/dev/null 2>&1; then echo "ok       $label"; else echo "MISSING  $label"; missing=1; fi
 }
-has_golden() { local_vms | awk -v vm="$GOLDEN" '$0 == vm { found = 1 } END { exit !found }'; }
 
-need "tart, jq and gh" command -v tart jq gh
+for tool in tart jq gh lockf; do need "$tool" command -v "$tool"; done
 need "softnet, setuid root (softnet-root-setup.sh)" test -u /usr/local/bin/softnet
 need "OWNER in $CONFIG_DIR/config.sh" test -n "$OWNER"
 need "BLOCKED_TARGETS in config.sh" test -n "$BLOCKED_TARGETS"
 need "ALERT_CMD in config.sh" test -x "$ALERT_CMD"
 need "runner token in the keychain ($KEYCHAIN_ITEM)" security find-generic-password -s "$KEYCHAIN_ITEM"
-need "golden image (build-image.sh)" has_golden
+need "golden image (build-image.sh)" vm_exists "$GOLDEN"
 [ "$missing" -eq 0 ] || die "fix the MISSING lines first"
 [ "${1:-}" != --check ] || exit 0
 
@@ -45,7 +44,7 @@ PLIST
 }
 write_plist cypher-ci.supervisor supervisor.sh '<key>RunAtLoad</key><true/><key>KeepAlive</key><true/>'
 write_plist cypher-ci.image build-image.sh \
-  '<key>StartCalendarInterval</key><dict><key>Weekday</key><integer>0</integer><key>Hour</key><integer>4</integer></dict>'
+  '<key>StartCalendarInterval</key><dict><key>Weekday</key><integer>0</integer><key>Hour</key><integer>4</integer><key>Minute</key><integer>0</integer></dict>'
 
 # launchd can accept a job and never start it, so look for the process itself.
 sleep 5

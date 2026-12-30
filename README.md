@@ -45,7 +45,8 @@ In the repo's workflows, change `runs-on: ubuntu-latest` to:
 runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-latest"') }}
 ```
 
-Then `./enroll.sh REPO`. To go back, `./unenroll.sh REPO`. `./status.sh` shows what is running.
+Then `./enroll.sh REPO`. It refuses a repo whose workflows also name `self-hosted` runners, because
+GitHub matches jobs by label and could mix them up. To go back, `./unenroll.sh REPO`. `./status.sh` shows what is running.
 
 Keep releases, deploys and any job with a write secret on GitHub's runners.
 
@@ -59,4 +60,4 @@ Keep releases, deploys and any job with a write secret on GitHub's runners.
 
 ## Tests
 
-`bats test` uses a fake Tart and a fake GitHub, so it runs anywhere. `selftest.sh` uses a real VM.
+`bats test` uses a fake Tart and a fake GitHub, and needs macOS for `lockf`. `selftest.sh` uses a real VM.
