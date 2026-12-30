@@ -11,7 +11,7 @@ Linux VM, which is deleted when the job ends.
 4. It asks GitHub for a single-use runner config and passes only that to the VM.
 5. The VM runs one job. Then it is deleted, also after a cancel, a crash or the 60 minute limit.
 
-The GitHub token stays in the Mac's keychain. The VM never sees it.
+The GitHub token stays in a file on the Mac that only your user can read. The VM never sees it.
 
 **Private repos only.** A public repo takes pull requests from strangers, and their code would run
 on this Mac. `enroll.sh` refuses a public repo, and `run-job.sh` checks again before every job.
@@ -22,7 +22,7 @@ Needs macOS 26 or later, Tart 2.42, softnet 0.26, `jq` and `gh`.
 
 1. Install softnet: `sudo bash softnet-root-setup.sh /path/to/softnet`
 2. Make a fine-grained GitHub token for the repos you will enroll, with Administration read and
-   write and Actions read. Store it: `security add-generic-password -U -a OWNER -s cypher-ci-pat -w`
+   write and Actions read. Store it in `~/.config/cypher-ci/token` with mode 600. The keychain does not work here: it is locked for background jobs.
 3. Write `~/.config/cypher-ci/config.sh`:
 
    ```bash

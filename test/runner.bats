@@ -7,6 +7,7 @@ setup() {
   mkdir -p "$FAKE/vms" "$CYPHER_CI_CONFIG" "$CYPHER_CI_STATE"
   touch "$FAKE/calls" "$FAKE/alerts"
   echo demo >"$CYPHER_CI_CONFIG/repos"
+  (umask 077 && echo SECRET-TOKEN >"$CYPHER_CI_CONFIG/token")
   cat >"$CYPHER_CI_CONFIG/config.sh" <<CFG
 OWNER=someone
 BLOCKED_TARGETS="\${TEST_TARGETS-192.0.2.1 22}"
@@ -34,6 +35,40 @@ called() { grep -qF -- "$1" "$FAKE/calls"; }
   run "$ROOT/run-job.sh" demo 101 1
   grep -qF SECRET-TOKEN "$FAKE/curl-stdin"
   ! grep -qF SECRET-TOKEN "$FAKE/curl-args" || false
+}
+
+refuses_token() {
+  run "$ROOT/run-job.sh" demo 101 1
+  [ "$status" -ne 0 ]
+  [ ! -e "$FAKE/curl-stdin" ]
+  ! called 'tart clone' || false
+}
+
+@test "a token file that others can read is refused" {
+  chmod 640 "$CYPHER_CI_CONFIG/token"
+  refuses_token
+}
+
+@test "a token file with an ACL is refused" {
+  chmod +a "everyone allow read" "$CYPHER_CI_CONFIG/token"
+  refuses_token
+}
+
+@test "a link to a token file is refused" {
+  mv "$CYPHER_CI_CONFIG/token" "$CYPHER_CI_CONFIG/real"
+  ln -s real "$CYPHER_CI_CONFIG/token"
+  chmod -h 600 "$CYPHER_CI_CONFIG/token"
+  refuses_token
+}
+
+@test "a token file its owner cannot read is refused" {
+  chmod 200 "$CYPHER_CI_CONFIG/token"
+  refuses_token
+}
+
+@test "a missing token file stops the job" {
+  rm "$CYPHER_CI_CONFIG/token"
+  refuses_token
 }
 
 @test "a public repo is refused before any VM starts" {
