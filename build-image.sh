@@ -9,13 +9,21 @@ ROOT=$(cd "$(dirname "$0")" && pwd)
 BASE="ghcr.io/cirruslabs/ubuntu@sha256:9e9d40768b0ebc54a2f63077bfd248c69c9f9bf0246539aa3d8668f5d0b35723"
 target="$GOLDEN"
 build="ci-build"
-old="$GOLDEN-old"
+old="$GOLDEN-swap" # this script's own name for the previous image during a swap
 
 # Puts the previous image back if a swap was cut short, in this run or an earlier one.
+# Fails if Tart cannot list VMs: then nothing may be deleted.
 restore() {
-  if ! vm_exists "$target" && vm_exists "$old"; then tart rename "$old" "$target"; fi
+  local target_state=0 old_state=0
+  vm_exists "$target" || target_state=$?
+  vm_exists "$old" || old_state=$?
+  if [ "$target_state" -eq 2 ] || [ "$old_state" -eq 2 ]; then
+    alert "cannot list VMs, so the image was left alone"
+    return 1
+  fi
+  if [ "$target_state" -eq 1 ] && [ "$old_state" -eq 0 ]; then tart rename "$old" "$target"; fi
 }
-trap 'restore; vm_down "$build" || true' EXIT
+trap 'restore || true; vm_down "$build" || true' EXIT
 trap 'exit 143' TERM INT
 
 restore
@@ -35,6 +43,7 @@ tart exec "$build" sudo sh -c \
   'rm -f /tmp/provision.sh /etc/ssh/ssh_host_*; cloud-init clean --logs; truncate -s 0 /etc/machine-id; sync' </dev/null
 tart stop --timeout 60 "$build"
 
+restore
 vm_down "$old"
 if vm_exists "$target"; then tart rename "$target" "$old"; fi
 tart rename "$build" "$target"

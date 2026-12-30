@@ -182,9 +182,23 @@ called() { grep -qF -- "$1" "$FAKE/calls"; }
   [ "$(cat "$FAKE/vms/ci-golden")" = old ]
 }
 
+@test "a swap cut short by a crash is undone by the next build" {
+  echo old >"$FAKE/vms/ci-golden-swap"
+  PROBE_EXIT=1 run "$ROOT/build-image.sh"
+  [ "$status" -ne 0 ]
+  [ "$(cat "$FAKE/vms/ci-golden")" = old ]
+}
+
+@test "an unreadable VM list stops the build before it deletes anything" {
+  echo old >"$FAKE/vms/ci-golden-swap"
+  LIST_FAILS=1 run "$ROOT/build-image.sh"
+  [ "$status" -ne 0 ]
+  [ "$(cat "$FAKE/vms/ci-golden-swap")" = old ]
+}
+
 @test "enroll refuses a repo with its own self-hosted jobs" {
   echo $$ >"$CYPHER_CI_STATE/supervisor.pid"
-  WORKFLOW='CI_RUNS_ON self-hosted' run "$ROOT/enroll.sh" other
+  WORKFLOW='CI_RUNS_ON [Self-Hosted, Linux]' run "$ROOT/enroll.sh" other
   [ "$status" -ne 0 ]
   ! called 'gh variable set' || false
 }
