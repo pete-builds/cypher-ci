@@ -18,7 +18,7 @@ need "softnet, setuid root (softnet-root-setup.sh)" test -u /usr/local/bin/softn
 need "OWNER in $CONFIG_DIR/config.sh" test -n "$OWNER"
 need "BLOCKED_TARGETS in config.sh" test -n "$BLOCKED_TARGETS"
 need "ALERT_CMD in config.sh" test -x "$ALERT_CMD"
-need "runner token in the keychain ($KEYCHAIN_ITEM)" security find-generic-password -s "$KEYCHAIN_ITEM"
+need "runner token, mode 600, in $TOKEN_FILE" token_ready
 need "golden image (build-image.sh)" vm_exists "$GOLDEN"
 [ "$missing" -eq 0 ] || die "fix the MISSING lines first"
 [ "${1:-}" != --check ] || exit 0

@@ -13,7 +13,7 @@ REPOS_FILE="$CONFIG_DIR/repos"
 OWNER=""
 GOLDEN="ci-golden"
 LABEL="cypher"        # the only label, so a job for another self-hosted runner never matches
-KEYCHAIN_ITEM="cypher-ci-pat"
+TOKEN_FILE="$CONFIG_DIR/token"   # a file, because launchd jobs cannot read a locked keychain
 SLOTS=2
 VM_CPU=4
 VM_MEMORY=6144
@@ -40,13 +40,17 @@ alert() {
 
 require_owner() { [ -n "$OWNER" ] || die "set OWNER in $CONFIG_DIR/config.sh"; }
 
+# Only this user may read the token, so looser permissions are an error.
+token_ready() {
+  [ -s "$TOKEN_FILE" ] || return 1
+  case "$(stat -f %Lp "$TOKEN_FILE")" in ?00) ;; *) return 1 ;; esac
+}
+
 # api METHOD PATH [JSON]. The token reaches curl on stdin, so it never shows in ps.
 api() {
   local token
-  token=$(security find-generic-password -s "$KEYCHAIN_ITEM" -w 2>/dev/null) || {
-    log "cannot read $KEYCHAIN_ITEM from the keychain"
-    return 1
-  }
+  token_ready || { log "$TOKEN_FILE is missing, empty or not mode 600"; return 1; }
+  token=$(cat "$TOKEN_FILE") || return 1
   printf 'header = "Authorization: Bearer %s"\n' "$token" |
     curl -fsS --max-time 30 -K - -X "$1" \
       -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2022-11-28' \
