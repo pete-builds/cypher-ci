@@ -1,0 +1,2 @@
+#!/usr/bin/env bash
+[ -z "${NO_TOKEN:-}" ] && echo SECRET-TOKEN

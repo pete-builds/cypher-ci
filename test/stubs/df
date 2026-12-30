@@ -1,0 +1,2 @@
+#!/usr/bin/env bash
+printf 'head\n/dev/x 460 12 %s 9%% /\n' "${FREE_GB:-100}"

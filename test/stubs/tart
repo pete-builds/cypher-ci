@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Fake tart. A VM is a file in $FAKE/vms.
+echo "tart $*" >>"$FAKE/calls"
+cmd="$1"; shift
+case "$cmd" in
+  clone) touch "$FAKE/vms/$2" ;;
+  set) ;;
+  run) for vm; do :; done; while [ -e "$FAKE/vms/$vm" ]; do sleep 0.1; done ;;
+  stop) ;;
+  rename)
+    [ "$2" != "${RENAME_FAILS_TO:-}" ] || [ "$1" != ci-build ] || exit 1
+    mv "$FAKE/vms/$1" "$FAKE/vms/$2" ;;
+  delete) [ -n "${DELETE_FAILS:-}" ] || rm -f "$FAKE/vms/$1" ;;
+  list) [ -z "${LIST_FAILS:-}" ] || exit 1; ls "$FAKE/vms" ;;
+  exec)
+    [ "$1" != -i ] || shift
+    vm="$1"; shift
+    [ -e "$FAKE/vms/$vm" ] || exit 1
+    case "$*" in
+      *jitconfig*)
+        cat >"$FAKE/jit"
+        end=$((SECONDS + ${JOB_SECONDS:-0}))
+        while [ "$SECONDS" -lt "$end" ] && [ -e "$FAKE/vms/$vm" ]; do sleep 0.1; done
+        exit "${RUNNER_EXIT:-0}" ;;
+      "bash -s"*) cat >/dev/null; exit "${PROBE_EXIT:-0}" ;;
+      "tee "*) cat >/dev/null ;;
+    esac ;;
+esac

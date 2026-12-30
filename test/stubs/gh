@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+echo "gh $*" >>"$FAKE/calls"
+case "$*" in
+  *"contents/.github/workflows --jq"*) echo "${WORKFLOW_NAME:-ci.yml}" ;;
+  *contents/*) echo "${WORKFLOW:-runs-on: ubuntu-latest}" ;;
+  "variable list"*) echo CI_RUNS_ON ;;
+esac
