@@ -16,7 +16,8 @@ switched=0
 names=$(gh api "repos/$OWNER/$repo/contents/.github/workflows" --jq '.[].name | @uri')
 for name in $names; do # encoded, so no spaces or wildcards
   body=$(gh api -H 'Accept: application/vnd.github.raw' "repos/$OWNER/$repo/contents/.github/workflows/$name" | tr "[:upper:]" "[:lower:]")
-  case "$body" in *self-hosted*) die "$name asks for a self-hosted runner itself, so jobs could land on the wrong one" ;; esac
+  # A label is never followed by a slash, so a folder such as apps/Self-Hosted/web does not count.
+  case "${body//self-hosted\//}" in *self-hosted*) die "$name asks for a self-hosted runner itself, so jobs could land on the wrong one" ;; esac
   case "$body" in *ci_runs_on*) echo "uses the switch: $name"; switched=1 ;; esac
 done
 [ "$switched" -eq 1 ] || die "no workflow in $repo reads CI_RUNS_ON, see README"

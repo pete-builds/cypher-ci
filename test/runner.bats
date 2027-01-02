@@ -238,6 +238,20 @@ refuses_token() {
   ! called 'gh variable set' || false
 }
 
+@test "enroll accepts a folder named Self-Hosted" {
+  echo $$ >"$CYPHER_CI_STATE/supervisor.pid"
+  WORKFLOW='vars.CI_RUNS_ON in apps/Self-Hosted/web' run "$ROOT/enroll.sh" other
+  [ "$status" -eq 0 ]
+  called 'gh variable set CI_RUNS_ON --repo someone/other'
+}
+
+@test "enroll refuses a self-hosted label beside such a folder" {
+  echo $$ >"$CYPHER_CI_STATE/supervisor.pid"
+  WORKFLOW='CI_RUNS_ON apps/Self-Hosted/web runs-on: self-hosted' run "$ROOT/enroll.sh" other
+  [ "$status" -ne 0 ]
+  ! called 'gh variable set' || false
+}
+
 @test "enroll refuses a public repo" {
   PRIVATE=false run "$ROOT/enroll.sh" other
   [ "$status" -ne 0 ]
